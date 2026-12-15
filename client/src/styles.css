@@ -1,0 +1,199 @@
+:root {
+  color-scheme: dark;
+  --ink: #141812;
+  --panel: #1c2218;
+  --paper: #f4f1e8;
+  --lime: #d6ff3f;
+  --coral: #ff4d2e;
+  --muted: #b7c0ae;
+  --line: #31392c;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(900px 420px at 10% -10%, #2a3820 0%, transparent 55%),
+    radial-gradient(700px 380px at 100% 0%, #3a2218 0%, transparent 50%),
+    var(--ink);
+}
+
+button, input {
+  font: inherit;
+}
+
+button {
+  border: 1px solid var(--line);
+  background: #232a1f;
+  color: var(--paper);
+  padding: 0.7rem 1rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--lime);
+  color: #17200c;
+  border-color: transparent;
+  font-weight: 560;
+}
+
+button.ghost { background: transparent; }
+button.texty {
+  background: none;
+  border: none;
+  color: var(--muted);
+  padding-left: 0;
+}
+
+main {
+  width: min(1080px, calc(100% - 2rem));
+  margin: 0 auto;
+  padding: 1.5rem 0 3rem;
+}
+
+.top, .brand, .hero-actions, .seat header, .board-top, .moves, .wallet-tools, .ladder li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+}
+
+.top { justify-content: space-between; }
+
+.mark {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 1rem;
+  background: var(--lime);
+  color: #17200c;
+  font-family: Fraunces, Georgia, serif;
+  font-weight: 700;
+}
+
+h1, h2, h3, .pnl, .clock {
+  font-family: Fraunces, Georgia, serif;
+  font-weight: 560;
+  letter-spacing: -0.03em;
+}
+
+h1 { margin: 0; font-size: 2.4rem; }
+h2 { margin: 0; font-size: 2.6rem; }
+h2 span { color: var(--muted); font-size: 1.1rem; }
+
+.eyebrow, .meta, .note, footer, figcaption {
+  color: var(--muted);
+}
+
+.eyebrow { margin: 0; text-transform: uppercase; letter-spacing: 0.12em; font-size: 0.72rem; }
+
+.lede {
+  font-family: Fraunces, Georgia, serif;
+  font-size: clamp(1.6rem, 3vw, 2.4rem);
+  line-height: 1.15;
+  max-width: 18ch;
+}
+
+.steps {
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.6rem;
+  color: var(--muted);
+}
+
+.pit, .hero, .fund, .ladder {
+  margin-top: 1.4rem;
+}
+
+.board-top {
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.clock {
+  font-size: 4.5rem;
+  line-height: 0.9;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock[data-hot="true"] { color: var(--coral); }
+
+.stamp {
+  border: 2px solid var(--coral);
+  color: var(--coral);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  padding: 0.45rem 0.7rem;
+  transform: rotate(-6deg);
+  font-size: 0.78rem;
+}
+
+.tape {
+  margin: 1rem 0;
+  background: #10150f;
+  border: 1px solid var(--line);
+  border-radius: 1.2rem;
+  padding: 0.8rem 0.8rem 0.4rem;
+}
+
+.tape svg { width: 100%; height: auto; display: block; }
+.tape polyline { fill: none; stroke: var(--lime); stroke-width: 3; }
+.tape line { stroke: var(--coral); stroke-width: 2; }
+
+.seats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+.seat, .fund, .ladder, .wallet-tools {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 1.2rem;
+  padding: 1rem;
+}
+
+.seat.win { outline: 2px solid var(--lime); }
+.seat header { justify-content: space-between; }
+.pnl { font-size: 2.4rem; margin: 0.2rem 0; font-variant-numeric: tabular-nums; }
+.moves { margin-top: 0.8rem; }
+.moves button:first-child { border-color: #6d8f3a; }
+.moves button:last-child { border-color: #8f4034; }
+
+.note { min-height: 1.2em; }
+.error { color: #ffb4a8; }
+.result { font-family: Fraunces, Georgia, serif; font-size: 1.8rem; }
+.mono, .code { font-variant-numeric: tabular-nums; word-break: break-all; }
+.small { font-size: 0.8rem; }
+.fund p, .ladder li { justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.ladder ol { list-style: none; padding: 0; margin: 0; }
+.wallet-tools { flex-wrap: wrap; }
+.wallet-tools input {
+  background: #10150f;
+  color: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  width: 12rem;
+}
+label { display: grid; gap: 0.3rem; color: var(--muted); font-size: 0.75rem; }
+footer { margin-top: 2.5rem; font-size: 0.82rem; }
+
+@media (max-width: 720px) {
+  .seats, .top { display: grid; }
+  .clock { font-size: 3.2rem; }
+  h1 { font-size: 2rem; }
+}

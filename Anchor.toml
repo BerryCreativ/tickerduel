@@ -1,0 +1,20 @@
+[toolchain]
+anchor_version = "1.0.2"
+package_manager = "yarn"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+ticker_duel = "G238HbjUaDVSTtHumZK4KsK97LgHha3fq1h62mmdzXVz"
+
+[programs.devnet]
+ticker_duel = "G238HbjUaDVSTtHumZK4KsK97LgHha3fq1h62mmdzXVz"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "anchor build -- --features testing && cargo test -p ticker-duel --features testing -- --test-threads=1"

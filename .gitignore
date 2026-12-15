@@ -1,0 +1,14 @@
+target/
+.anchor/
+test-ledger/
+node_modules/
+dist/
+.env
+.env.*
+*.log
+.DS_Store
+**/*-keypair.json
+**/*.keypair.json
+.secrets/
+playwright-report/
+test-results/
