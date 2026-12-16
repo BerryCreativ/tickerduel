@@ -12,11 +12,12 @@ Built by Berry Creative LLC for MagicBlock Solana Blitz v11. MIT license.
 | --- | --- |
 | Program id | `G238HbjUaDVSTtHumZK4KsK97LgHha3fq1h62mmdzXVz` |
 | Cluster | Solana devnet |
+| Play mint | `EJyjPouejGTTQB7bKv3cD5TiMAYH5d78TqRagFDKrs5g` |
 | Rollup | `https://devnet-as.magicblock.app` (validator `MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57`, SDK 0.18 / validator 1.1.1) |
 | VRF queue | `Cuj97ggrhhidhbu39TijNVqE74xvKJ69gDervRUXAxGh` |
 | Explorer | [devnet account](https://explorer.solana.com/address/G238HbjUaDVSTtHumZK4KsK97LgHha3fq1h62mmdzXVz?cluster=devnet) |
 
-The id above is the address in the source. Publishing it on devnet needs a funded deployer. The public RPC faucet is closed, and [faucet.solana.com](https://faucet.solana.com) asks for a captcha, so that step is left for a person. Until `scripts/deploy-devnet.sh` succeeds, the explorer link 404s. See [Deploy](#deploy).
+The program is deployed. A full duel (VRF callback, rollup moves against the JUP Pyth feed, commit, payout) is written up in [docs/DEVNET_RUN.md](docs/DEVNET_RUN.md).
 
 How delegation and VRF fit together is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -54,16 +55,17 @@ A fresh clone does not have `target/deploy/ticker_duel-keypair.json` (keypairs a
 
 ## Deploy
 
-You need about 5 SOL on the deployer wallet. Request it at https://faucet.solana.com (a captcha is required).
+Devnet rejects new programs that are not sBPFv3. `scripts/deploy-devnet.sh` builds with `cargo-build-sbf` 4.6 (`--arch v3`, platform-tools v1.58), deploys, and calls `initialize` with testing locked off. Solana CLI 3.1.9 alone produces an sBPF v0 binary that devnet will not accept.
+
+You need about 5 SOL on the deployer wallet for a fresh deploy. The public RPC faucet is closed; [faucet.solana.com](https://faucet.solana.com) asks for a captcha.
 
 ```bash
+cargo install cargo-build-sbf --version 4.6.0 --locked
 solana config set --url https://api.devnet.solana.com
-solana airdrop 2   # only works where the RPC faucet is open
-chmod +x scripts/deploy-devnet.sh
 ./scripts/deploy-devnet.sh
 ```
 
-The script builds **without** the testing feature, deploys, and calls `initialize` with testing locked off. It creates the DUEL mint (6 decimals, mint authority is the config PDA) and the season leaderboard.
+That creates the DUEL mint (6 decimals, mint authority is the config PDA) and the season leaderboard. The current deployment is already initialized, so a second run of the initializer exits without changing the mint.
 
 ## Client
 
@@ -102,7 +104,7 @@ On the rollup, a fresh MagicBlock Pyth Lazer print is the price. If that print i
 
 ## Known limits
 
-- Not on devnet until a person completes the faucet captcha and runs the deploy script. Practice mode checks for the program and says so.
+- The program and one completed duel are on devnet. Practice mode still needs devnet SOL for its burner wallets. The RPC faucet is often closed, so those wallets may need [faucet.solana.com](https://faucet.solana.com).
 - Devnet airdrops are often rate limited. Burner wallets then need the faucet by hand.
 - `devnet-us` is validator 2.0. This build uses the Asia 1.1.1 validator and `ephemeral-rollups-sdk` 0.18, which is the line that matches those public rollups.
 - The leaderboard action can be dropped if it fails. `claim` still pays the pot and posts the score.

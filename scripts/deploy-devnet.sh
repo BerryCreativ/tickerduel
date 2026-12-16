@@ -10,8 +10,16 @@ solana config set --url "$CLUSTER" >/dev/null
 echo "Deployer $(solana address)"
 echo "Balance  $(solana balance)"
 
-anchor build
-anchor deploy --provider.cluster "$CLUSTER"
+# Devnet only accepts new deployments built for sBPFv3 (SIMD-0500).
+# cargo-build-sbf 4.6+ with platform-tools v1.58 emits that format.
+if ! command -v cargo-build-sbf >/dev/null || ! cargo-build-sbf --version | grep -q '4\.'; then
+  echo "Need cargo-build-sbf 4.x on PATH (platform-tools v1.58, --arch v3)." >&2
+  exit 1
+fi
+cargo-build-sbf --arch v3 --manifest-path Cargo.toml --sbf-out-dir target/deploy
+solana program deploy target/deploy/ticker_duel.so \
+  --program-id target/deploy/ticker_duel-keypair.json \
+  --url "$CLUSTER"
 
 (cd client && npm ci && node scripts/initialize.mjs)
 echo "Program $(solana-keygen pubkey target/deploy/ticker_duel-keypair.json)"

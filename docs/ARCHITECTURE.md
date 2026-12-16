@@ -64,7 +64,8 @@ The leaderboard is one account with eight seats, ordered by wins and then by net
 
 ## Limits
 
-- The rollup clock and the Pyth publish time are both unix time, but a slow commit can land a second or two after the UI hits zero.
+- New devnet deploys must be sBPFv3. `cargo-build-sbf` 4.6 with `--arch v3` is what `scripts/deploy-devnet.sh` uses. A v0 binary from Solana CLI 3.1.9 is rejected.
+- The rollup clock and the Pyth publish time are both unix time, but a slow commit can land a second or two after the UI hits zero. A live JUP round on 16 December 2026 did lock the Pyth feed and commit back. See `docs/DEVNET_RUN.md`.
 - A round that is armed and then abandoned can be settled by either player after the clock. A round that never goes live can be cancelled: immediately if nobody has joined, after 3 minutes if randomness has not arrived, after 10 minutes if it was revealed and never armed.
 - Token accounts have no Metaplex metadata. Wallets show the mint address.
 - Ephemeral transactions are free in the current public release. Delegation still needs a small SOL deposit, taken as session and commit fees when the account undelegates.
