@@ -15,6 +15,3 @@ ticker_duel = "G238HbjUaDVSTtHumZK4KsK97LgHha3fq1h62mmdzXVz"
 [provider]
 cluster = "localnet"
 wallet = "~/.config/solana/id.json"
-
-[scripts]
-test = "./scripts/test.sh"

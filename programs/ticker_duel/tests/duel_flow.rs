@@ -210,6 +210,35 @@ fn full_duel_locks_stake_scores_tape_and_pays_winner() {
     svm.set_account(duel, stored).unwrap();
     svm.expire_blockhash();
 
+    send(
+        &mut svm,
+        &player_a,
+        Instruction::new_with_bytes(
+            program_id,
+            &ticker_duel::instruction::TestingRecall {}.data(),
+            ticker_duel::accounts::TestingRound {
+                player: a,
+                config,
+                duel,
+            }
+            .to_account_metas(None),
+        ),
+    );
+    let recalled = svm.get_account(&duel).expect("duel");
+    assert_eq!(recalled.data[flag], 0, "recall clears the handoff flag");
+    let blockhash = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&[arm.clone()], Some(&player_a.pubkey()), &blockhash);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&player_a]).unwrap();
+    assert!(
+        svm.send_transaction(tx).is_err(),
+        "arm must refuse a round after recall"
+    );
+
+    let mut stored = svm.get_account(&duel).expect("duel");
+    stored.data[flag] = 1;
+    svm.set_account(duel, stored).unwrap();
+    svm.expire_blockhash();
+
     send(&mut svm, &player_a, arm);
 
     send(

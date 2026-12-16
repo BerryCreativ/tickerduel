@@ -260,6 +260,7 @@ mod tests {
             randomness: [0; 32],
             pending_ts: 0,
             ready_ts: 0,
+            joined_ts: 0,
             handed_off: 0,
         }
     }

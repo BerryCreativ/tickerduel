@@ -15,7 +15,7 @@ Play tokens are an SPL mint this program creates. They have no real value.
 | `delegate` | Solana devnet | Transfers ownership of the duel PDA to the delegation program and pins the Asia devnet validator (`MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57`), which runs validator 1.1.1. That matches `ephemeral-rollups-sdk` 0.18. |
 | `arm`, `make_move` | Ephemeral rollup `https://devnet-as.magicblock.app` | Zero-fee clicks. The clock starts at `arm`. Each move marks the open position to the current price, then stores long, short, or flat. |
 | `settle` | Ephemeral rollup | Final mark, then `MagicIntentBundleBuilder.commit_and_undelegate`. It does not write the duel from a base-layer action, because the delegation program still owns it until undelegation finishes. |
-| `recall` | Ephemeral rollup | Commit and undelegate a round that is still `Ready`, so the stake can be refunded on Solana. |
+| `recall` | Ephemeral rollup | Clears the handoff flag, then commit and undelegate a round that is still `Ready`, so the stake can be refunded on Solana and `arm` cannot start it on the base layer. |
 | `claim` | Solana devnet | After this program owns the account again, pays the pot and posts the leaderboard. |
 | `cancel` | Solana devnet | Refunds a duel that never went live. Timers start at the draw request or the reveal, not at table creation. |
 
@@ -62,12 +62,12 @@ The leaderboard is one account with eight seats, ordered by wins and then by net
 
 ## What the local tests cover
 
-`./scripts/test.sh` builds an sBPF v0 binary with `--features testing` and runs `cargo test`. That feature adds `testing_open_round` and `testing_settle`, which apply the same scoring code without the VRF oracle or the delegation program. The devnet build does not pass `--features testing`, so those instructions are absent from the deployed binary. The LiteSVM test still uses the real SPL token program and checks the stake, the tape P&L, the payout, the leaderboard, and that `claim` rejects a mint other than the play mint. `arm` is checked against the handoff flag `delegate` writes; the test sets that flag because LiteSVM does not load the delegation program.
+`./scripts/test.sh` is the test command. It builds an sBPF v0 binary with `--features testing` and runs `cargo test`. `anchor test` is not supported. That feature adds `testing_open_round`, `testing_recall`, and `testing_settle`, which apply the same scoring and handoff code without the VRF oracle or the delegation program. The devnet build does not pass `--features testing`, so those instructions are absent from the deployed binary. The LiteSVM test still uses the real SPL token program and checks the stake, the tape P&L, the payout, the leaderboard, that `claim` rejects a mint other than the play mint, and that `arm` fails after the handoff flag is cleared. The test sets that flag because LiteSVM does not load the delegation program.
 
 ## Limits
 
 - New devnet deploys must be sBPFv3. `cargo-build-sbf` 4.6 with `--arch v3` is what `scripts/deploy-devnet.sh` uses. A v0 binary from Solana CLI 3.1.9 is rejected.
 - The rollup clock and the Pyth publish time are both unix time, but a slow commit can land a second or two after the UI hits zero. A live JUP round on 16 December 2026 did lock the Pyth feed and commit back. See `docs/DEVNET_RUN.md`.
-- A round that is armed and then abandoned can be settled by either player after the clock. A round that never goes live can be cancelled: immediately if nobody has joined, after 3 minutes if randomness has not arrived, after 10 minutes if it was revealed and never armed.
+- A round that is armed and then abandoned can be settled by either player after the clock. A round that never goes live can be cancelled: immediately if nobody has joined, 3 minutes after the second player joins if the draw is never requested, 3 minutes after the draw is requested if randomness never arrives, and 10 minutes after the reveal if it is never armed. `recall` clears the handoff flag, so `arm` cannot start that round on the base layer.
 - Token accounts have no Metaplex metadata. Wallets show the mint address.
 - Ephemeral transactions are free in the current public release. Delegation still needs a small SOL deposit, taken as session and commit fees when the account undelegates.

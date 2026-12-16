@@ -132,7 +132,10 @@ pub struct Duel {
     pub pending_ts: i64,
     /// Set when the VRF callback reveals the round.
     pub ready_ts: i64,
+    /// Set when the second player joins. The joined-seat refund timer uses this.
+    pub joined_ts: i64,
     /// 1 after `delegate` writes the account, before ownership moves.
+    /// `recall` clears it before the account comes home.
     pub handed_off: u8,
 }
 
@@ -148,6 +151,7 @@ impl Duel {
         + 32
         + (8 * TAPE_LEN)
         + 32
+        + 8
         + 8
         + 8
         + 1;

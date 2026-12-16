@@ -96,6 +96,35 @@ function randomNonce() {
 }
 
 const PRACTICE_KEY = "ticker-duel.devnet-practice-keys";
+const PRACTICE_DUEL_KEY = "ticker-duel.devnet-practice-duel";
+
+function drawn(status: number) {
+  return status === 3 || status === 4 || status === 5;
+}
+
+function savePracticeDuel(nonce: bigint) {
+  localStorage.setItem(
+    PRACTICE_DUEL_KEY,
+    JSON.stringify({ label: "devnet practice only", nonce: nonce.toString() }),
+  );
+}
+
+function loadPracticeDuel(): bigint | null {
+  try {
+    const raw = localStorage.getItem(PRACTICE_DUEL_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { nonce?: string };
+    if (!saved.nonce) return null;
+    return BigInt(saved.nonce);
+  } catch {
+    localStorage.removeItem(PRACTICE_DUEL_KEY);
+    return null;
+  }
+}
+
+function clearPracticeDuel() {
+  localStorage.removeItem(PRACTICE_DUEL_KEY);
+}
 
 function practicePair(): { a: Keypair; b: Keypair } {
   try {
@@ -264,6 +293,30 @@ function DemoTable({ onBack }: { onBack: () => void }) {
         });
         return;
       }
+      const saved = loadPracticeDuel();
+      if (saved !== null) {
+        const existing = await base.getAccountInfo(duelPda(saved));
+        const status = existing && existing.data.length > 88 ? existing.data[88] : null;
+        if (existing && status !== null && status !== 5 && status !== 6) {
+          if (cancelled) return;
+          const duel = await refresh(saved, a.publicKey, b.publicKey);
+          const live = duel?.status === 4;
+          patch({
+            phase: live ? "live" : "revealing",
+            nonce: saved,
+            note: live
+              ? "Restored the live practice round in this browser."
+              : "Restored the practice table in this browser. Refund returns the play tokens if the round never went live.",
+          });
+          if (live) {
+            poll.current = window.setInterval(() => {
+              refresh(saved, a.publicKey, b.publicKey).catch(() => undefined);
+            }, 1500);
+          }
+          return;
+        }
+        clearPracticeDuel();
+      }
       try {
         await airdrop(base, a.publicKey);
         await airdrop(base, b.publicKey);
@@ -297,6 +350,7 @@ function DemoTable({ onBack }: { onBack: () => void }) {
     await send(base, a.publicKey, [faucetIx(a.publicKey)], [a]);
     await send(base, b.publicKey, [faucetIx(b.publicKey)], [b]);
     const nonce = randomNonce();
+    savePracticeDuel(nonce);
     await send(base, a.publicKey, [createDuelIx(a.publicKey, nonce)], [a]);
     await send(base, b.publicKey, [joinDuelIx(b.publicKey, nonce)], [b]);
     patch({ phase: "revealing", nonce, note: "VRF is drawing the asset and the twist." });
@@ -304,7 +358,8 @@ function DemoTable({ onBack }: { onBack: () => void }) {
     await send(base, a.publicKey, [requestRandomnessIx(a.publicKey, nonce, seed)], [a]);
     const ready = await waitFor(async () => {
       const duel = await refresh(nonce, a.publicKey, b.publicKey);
-      return duel && duel.status >= 3 ? duel : null;
+      if (duel?.status === 6) throw new Error("This duel was cancelled.");
+      return duel && drawn(duel.status) ? duel : null;
     }, 40_000);
     if (!ready) throw new Error("The VRF callback did not land in time. Try the practice duel again.");
     patch({ phase: "delegating", note: "Handing the round to the Asia ephemeral rollup." });
@@ -383,6 +438,7 @@ function DemoTable({ onBack }: { onBack: () => void }) {
         [pair.a],
       );
       await refresh(state.nonce, pair.a.publicKey, pair.b.publicKey);
+      clearPracticeDuel();
       patch({ phase: "done", note: "Stakes refunded. These are devnet practice tokens." });
     } catch (err) {
       patch({ error: err instanceof Error ? err.message : String(err) });
@@ -414,6 +470,7 @@ function DemoTable({ onBack }: { onBack: () => void }) {
         [pair.a],
       );
       await refresh(state.nonce, pair.a.publicKey, pair.b.publicKey);
+      clearPracticeDuel();
       patch({ phase: "done", note: "Pot paid. The season board is updated." });
     } catch (err) {
       patch({ phase: "live", error: err instanceof Error ? err.message : String(err) });
@@ -425,7 +482,7 @@ function DemoTable({ onBack }: { onBack: () => void }) {
       <button className="texty" onClick={onBack}>
         Back
       </button>
-      <p className="meta">Devnet practice wallets stay in this browser. They are not mainnet keys.</p>
+      <p className="meta">Devnet practice wallets and the open table stay in this browser. They are not mainnet keys.</p>
       <Pit
         state={state}
         onMove={play}
@@ -528,7 +585,8 @@ function WalletTable({ onBack }: { onBack: () => void }) {
         const info = await baseConnection().getAccountInfo(duelPda(state.nonce!));
         if (!info) return null;
         const duel = decodeDuel(new Uint8Array(info.data));
-        return duel.status >= 3 ? duel : null;
+        if (duel.status === 6) throw new Error("This duel was cancelled.");
+        return drawn(duel.status) ? duel : null;
       }, 40_000);
       if (!ready) {
         patch({ error: "The draw has not landed yet. Press Draw twist again in a moment." });
@@ -725,14 +783,18 @@ function Pit({
             <div>
               <p className="eyebrow">{STATUSES[duel.status] ?? "Unknown"}</p>
               <h2>
-                {duel.status >= 3 ? ASSETS[duel.asset] ?? "Asset" : "Drawing"}
-                <span> / USD</span>
+                {duel.status === 6
+                  ? "Cancelled"
+                  : drawn(duel.status)
+                    ? ASSETS[duel.asset] ?? "Asset"
+                    : "Drawing"}
+                {duel.status !== 6 && <span> / USD</span>}
               </h2>
             </div>
             <div className="clock" data-hot={left !== null && left <= 10}>
               {left === null ? "—" : formatClock(left)}
             </div>
-            {duel.status >= 3 && <Twist name={TWISTS[duel.twist] ?? "Twist"} />}
+            {drawn(duel.status) && <Twist name={TWISTS[duel.twist] ?? "Twist"} />}
           </div>
           <Tape duel={duel} now={now} livePrice={state.livePrice} />
           <div className="seats">
@@ -774,6 +836,7 @@ function Pit({
                 : `${shortKey(duel.winner)} takes the pot.`}
             </p>
           )}
+          {duel.status === 6 && <p className="result">Cancelled. The play-token stakes were refunded.</p>}
           <p className="source">
             {duel.priceSource === 1
               ? "Scoring against the MagicBlock Pyth Lazer feed on the rollup."

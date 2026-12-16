@@ -138,6 +138,7 @@ pub mod ticker_duel {
         let duel = &mut ctx.accounts.duel;
         duel.player_b = ctx.accounts.player_b.key();
         duel.status = STATUS_JOINED;
+        duel.joined_ts = Clock::get()?.unix_timestamp;
         msg!("Duel {} joined", nonce);
         Ok(())
     }
@@ -306,16 +307,16 @@ pub mod ticker_duel {
     }
 
     /// Bring a delegated, not-yet-live duel back to Solana so `cancel` can refund it.
+    /// Clears the handoff flag first, so `arm` cannot start the round on the base layer.
     pub fn recall(ctx: Context<Recall>) -> Result<()> {
         let player = ctx.accounts.player.key();
         {
-            let duel = &ctx.accounts.duel;
-            require!(duel.status == STATUS_READY, DuelError::BadStatus);
-            require!(duel.handed_off == 1, DuelError::NotDelegated);
+            let duel = &mut ctx.accounts.duel;
             require!(
                 duel.player_a == player || duel.player_b == player,
                 DuelError::NotPlayer
             );
+            clear_handoff(duel)?;
         }
         ctx.accounts.duel.exit(&crate::ID)?;
         MagicIntentBundleBuilder::new(
@@ -362,8 +363,13 @@ pub mod ticker_duel {
                 require!(player == player_a, DuelError::NotPlayer);
             }
             STATUS_JOINED => {
+                let started = if ctx.accounts.duel.joined_ts > 0 {
+                    ctx.accounts.duel.joined_ts
+                } else {
+                    created_ts
+                };
                 require!(
-                    now >= created_ts.saturating_add(RANDOM_TIMEOUT_SECS),
+                    now >= started.saturating_add(RANDOM_TIMEOUT_SECS),
                     DuelError::CannotCancel
                 );
             }
@@ -449,6 +455,20 @@ pub mod ticker_duel {
         Ok(())
     }
 
+    /// Same handoff clear as `recall`, without the rollup commit.
+    #[cfg(feature = "testing")]
+    pub fn testing_recall(ctx: Context<TestingRound>) -> Result<()> {
+        require!(ctx.accounts.config.allow_testing == 1, DuelError::TestingLocked);
+        let duel = &mut ctx.accounts.duel;
+        require!(
+            duel.player_a == ctx.accounts.player.key()
+                || duel.player_b == ctx.accounts.player.key(),
+            DuelError::NotPlayer
+        );
+        clear_handoff(duel)?;
+        Ok(())
+    }
+
     /// Settle without the rollup commit, for the local test validator.
     #[cfg(feature = "testing")]
     pub fn testing_settle(ctx: Context<TestingRound>) -> Result<()> {
@@ -463,6 +483,14 @@ pub mod ticker_duel {
         finish(duel, price)?;
         Ok(())
     }
+}
+
+/// `arm` treats this flag as "still on the rollup". Recall clears it before undelegation.
+fn clear_handoff(duel: &mut Duel) -> Result<()> {
+    require!(duel.status == STATUS_READY, DuelError::BadStatus);
+    require!(duel.handed_off == 1, DuelError::NotDelegated);
+    duel.handed_off = 0;
+    Ok(())
 }
 
 fn lock_price(duel: &mut Duel, feed: Option<&AccountInfo>, now: i64) {

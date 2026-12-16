@@ -24,29 +24,32 @@ How delegation and VRF fit together is in [docs/ARCHITECTURE.md](docs/ARCHITECTU
 ## Prerequisites
 
 - Rust 1.89 (`rust-toolchain.toml` pins it)
-- Solana CLI 3.1.9
+- Solana CLI 4.4.2
 - Anchor CLI 1.0.2
 - Node.js 22
 
 ```bash
-sh -c "$(curl -sSfL https://release.anza.xyz/v3.1.9/install)"
+sh -c "$(curl -sSfL https://release.anza.xyz/v4.4.2/install)"
 curl -L -o anchor https://github.com/solana-foundation/anchor/releases/download/v1.0.2/anchor-1.0.2-x86_64-unknown-linux-gnu
 chmod +x anchor && sudo mv anchor /usr/local/bin/
 ```
 
 ## Build and test
 
+`./scripts/test.sh` is the only test command. Do not use `anchor test`. Anchor builds before its own test script and does not pass `--arch v0`. LiteSVM 0.10 then rejects an sBPFv3 binary with `InvalidAccountData`.
+
 ```bash
 ./scripts/test.sh
 ```
 
-That is the test command. It builds an sBPF v0 binary with the `testing` feature (`anchor build --ignore-keys --no-idl -- --features testing --arch v0`) and then runs:
+The script builds an sBPF v0 binary with the `testing` feature and then runs the tests:
 
 ```bash
+anchor build --ignore-keys --no-idl -- --features testing --arch v0
 cargo test -p ticker-duel --features testing -- --test-threads=1
 ```
 
-LiteSVM 0.10 only loads sBPF v0. Anchor 1.0.2 with platform-tools v1.52 cannot build sBPFv3, and a v3 binary fails in LiteSVM with `InvalidAccountData`. Devnet deploys stay on `--arch v3` in `scripts/deploy-devnet.sh`. Do not run `cargo test` by itself: the LiteSVM test reads `target/deploy/ticker_duel.so`, which the script builds first.
+Solana CLI 4.4.2 and Anchor CLI 1.0.2 are the versions this path is written for. Devnet deploys stay on `--arch v3` in `scripts/deploy-devnet.sh`. Do not run `cargo test` by itself: the LiteSVM test reads `target/deploy/ticker_duel.so`, which the script builds first.
 
 The feature adds two instructions used only by LiteSVM. The devnet build does not enable it.
 
@@ -62,7 +65,7 @@ A fresh clone does not have `target/deploy/ticker_duel-keypair.json` (keypairs a
 
 ## Deploy
 
-Devnet rejects new programs that are not sBPFv3. `scripts/deploy-devnet.sh` builds with `cargo-build-sbf` 4.6 (`--arch v3`, platform-tools v1.58), deploys, and calls `initialize` with testing locked off. Solana CLI 3.1.9 alone produces an sBPF v0 binary that devnet will not accept.
+Devnet rejects new programs that are not sBPFv3. `scripts/deploy-devnet.sh` builds with `cargo-build-sbf` 4.6 (`--arch v3`, platform-tools v1.58), deploys, and calls `initialize` with testing locked off. The test script builds v0 on purpose. A v0 binary is rejected on devnet.
 
 You need about 5 SOL on the deployer wallet for a fresh deploy. The public RPC faucet is closed; [faucet.solana.com](https://faucet.solana.com) asks for a captcha.
 
@@ -115,10 +118,10 @@ On the rollup, a fresh MagicBlock Pyth Lazer print is the price. If that print i
 - Devnet airdrops are often rate limited. Burner wallets then need the faucet by hand.
 - `devnet-us` is validator 2.0. This build uses the Asia 1.1.1 validator and `ephemeral-rollups-sdk` 0.18, which is the line that matches those public rollups.
 - `claim` pays the pot and posts the season board after the account is back on Solana. Settle does not schedule a leaderboard write while the delegation program still owns the duel.
-- Duels created before the v0.1.0 upgrade are shorter than the current account. The completed first duel is already claimed. New tables use the larger account.
-- A revealed round that was delegated but never armed can be brought home with `recall`, then refunded with `cancel` once the ready timer has passed. The timer starts when the round is revealed, not when the table was created.
+- Duels created before v0.1.1 are shorter than the current account. The finished tables from the earlier runs do not need another instruction. New tables use the larger account.
+- A revealed round that was delegated but never armed can be brought home with `recall`, then refunded with `cancel` once the ready timer has passed. The timer starts when the round is revealed, not when the table was created. `recall` clears the handoff flag before the account comes home.
 - The mint has no token metadata. Wallets show the mint address.
-- Cancelling: the creator can refund a duel that nobody joined. After both are in, a refund is available 3 minutes after the draw is requested if randomness never arrives, or 10 minutes after the round is revealed if it is never armed. `arm` only works after `delegate`, so a round cannot go live on the base layer and trap the stake.
+- Cancelling: the creator can refund a duel that nobody joined. After the second player joins, a refund is available 3 minutes after that join if the draw is never requested, 3 minutes after the draw is requested if randomness never arrives, or 10 minutes after the round is revealed if it is never armed. `arm` requires the handoff flag `delegate` sets, and `recall` clears it, so a round cannot go live on the base layer and trap the stake.
 - Commit back to Solana is not instant. The client waits for the settled account before it claims.
 
 ## Layout
@@ -127,5 +130,6 @@ On the rollup, a fresh MagicBlock Pyth Lazer print is the price. If that print i
 programs/ticker_duel   Anchor program
 client                 Static web client
 docs/ARCHITECTURE.md   Delegation, VRF, and prices
+scripts/test.sh        The only test command
 scripts/deploy-devnet.sh
 ```

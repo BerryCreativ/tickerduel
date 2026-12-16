@@ -97,7 +97,10 @@ VRF drew BTC (asset 1) and sudden death (twist 3, 30 seconds). `arm` used the BT
 | Undelegate callback | `3zUNP9Vampp2gcvM8HVFVciUePxV1EAxGx6HthMA6tFEuTEyBtfuw2WPfVhP6fcLR1MRXhNUcdKf1NERfbx213fp` |
 | Claim | `64tEmFa8fpNQcdYJqwmCwJWNa2j2KaMTvkBUAKvfL6DTvTZphN68wfLAcCTgznH7iUo2ubQVLqwxpzrvuTkowy7P` |
 
-One VRF transaction on this duel failed with `custom program error: 0x1` before the callback succeeded: `Hw2ybhh9eUQeFJXxkzJ9njWvisp51EHzKCKwnip2pdgLXooR2MYArDNL6SXyn8cYoVTnny9GdaeEf1eXftdTK95`.
+Two VRF transactions on this duel failed with `custom program error: 0x1` before the callback succeeded:
+
+- `24hHK4jcKTYb7odAQf3r8gR1y3Ca62psLifnXTBcSvUYWDh8gzCV3Wd4aJBjEfc3Z6gesj3mHsiEcySJqu4QGHrD`
+- `Hw2ybhh9eUQeFJXxkzJ9njWvisp51EHzKCKwnip2pdgLXooR2MYArDNL6SXyn8cYoVTnny9GdaeEf1eXftdTK95`
 
 ### Refunds
 
@@ -122,3 +125,39 @@ Two VRF transactions on this duel failed with `custom program error: 0x1` before
 - `2u4QVFTCgLiyhraW5ecs9Zakq5AvK9BANPJWWiYRv1Jrs2zhr89m9zLZYVih9eBSrQ9kXGNGbuXWkbdBkUPzpYpY`
 
 After the refund, status is Cancelled and both stakes are home. Seat A holds 110 DUEL and seat B holds 90 DUEL (A won the scoring duel; the unarmed duel was refunded in full). The build still warns `Invalid syscall code 131074` from `cargo-build-sbf` 4.6. The upgraded program executed the duel, the claim, and both refunds.
+
+## v0.1.1 upgrade
+
+Upgraded in place on 16 December 2026 with the same authority. The binary is sBPFv3 (`e_flags` 0x3), 518856 bytes. `solana program dump` matches the local `target/deploy/ticker_duel.so` (`sha256` `618c039047eababeeda6b6871bde48a082074115fd991c561760c7ee36059f9f`).
+
+Upgrade: `4abdeN65vaSYocrYUwXGufokAp2SMQV6UDtvtm959og4bPf3x54Mgbq7GzFdDAd1zuNxNeZXdL5cCPyDoaYSLkHv`
+
+`recall` now clears the handoff flag before the account comes home. `arm` still requires that flag, so a recalled round stays `Ready` on Solana and cannot go live there.
+
+### Recall, then arm
+
+Duel `2BCx2uRUM7hGiV2xQPLgS561NjBVmDbponro92SxLRJW`, nonce `1797443288712`. Seats `Enwf1E6fr3zvwiJRHUc57AcSUAJ7jzNM4SmmpELyi63Z` and `Fr7tvKBZV1sc9PhncecETdfvEXZrX16ujwWUBytbM9Uq`. VRF drew JUP (asset 3) and a 2× round (twist 1, 60 seconds).
+
+| Step | Signature |
+| --- | --- |
+| Fund seat A | `5nkvzVTBxJHghRRPyj719DeKCueS8tLkJ1XVcpNtviD6EbEyVnhrH71fB1cwucxr199Y8UnXSnHVvqDk5v3x3zk7` |
+| Fund seat B | `mpkFoL2cRzshiLwZxvyvtkfaebFWGfzE9m5YM8i2RMbD6jySjewQ4eqZNsMsC6AGrBiMarCJqu4LRj3UXawKBNH` |
+| Faucet A | `5FYCaA9BWmHJopyDxuNMqqETYu1bV8PHjyKyTPwZi95Qc9zk3irvFkhy182vnLqZr7AwyFTEsxWz3h77LpquXAoa` |
+| Faucet B | `5DFbZsVWxLbT6KWXTxaj7D3rPRV1eWYpiYAuuRzk6SJjxMAvVekrnyxH8xzeBiHKqCXxKX6w7G2MRzwgHPkqgxpm` |
+| Create | `bqWdLKsZsuCnZguRm61U2TwDgau6LY9GW7AvttYZXRKa9jdpMLxsL8tckRqWJ4QoyK1as3f1jcqLRq8Hx8xhxLq` |
+| Join | `4wZvv3rF6VGwdTUbsvsXth7SswAA57G4ci6FMh3L3kZmEZwugxE6Yie6wjRZYZ8kiniqy1RatBWCTvQvSvqaGUgz` |
+| Request randomness | `uPHjccH3voxw5U4cZcQmd8uZ2JhcSFPZw36X9MbZV2Xr47kYcVdfNrmHruJMnawYozXF64SUXqJnEgMAQTiUDcf` |
+| VRF callback (`client_seed=4 asset=3 twist=1 duration=60`) | `5FpogVvxpZE3PtLJZAMx3C9asTr84X7SK6L7nidt3aXjBweHGRmvpCTA7mNzAutgX7wyoy8quFoC558ztBQ1sw21` |
+| Delegate | `4f35mECaj19o2bMDAYRTSXWfUgfQNeHefcfs4zwDH6kegn9zfXEGuHhYASgFBsnZCfPsoviSZWNDWjMHuE8U3UtG` |
+| Recall on the rollup | `3ha3Z5YLJjZNSdgxdcZsKYvW6YfWk3VRdV38kxMpkd9noBMHv9X9ihSVp1287hx6jKe5zKxKGHAnJvvMW3Mq4TLW` |
+| Undelegate callback | `8RE8hRuJp4mGzfusy1KFiZYrHtdyxzdwRVXkEoL1DZGXofrYqjEjmngKzTrxJw7VbjfKQPsDYzaTEXPwhXxnz4S` |
+| Arm on Solana after recall | `TeHYQX3ACbfN4DX1PRx8q56FTcgMRnD42LkpMdytu3Knbn4XTJWHvMxBgJ936LuWu42H3YqaDBZGBWemEhTdCNv` |
+
+The arm transaction failed: `NotDelegated` (6010, `custom program error: 0x177a`). After it, the account is still owned by this program, status is still Ready, and the handoff flag is 0.
+
+Two VRF transactions on this duel failed with `custom program error: 0x1` before the callback succeeded:
+
+- `4FeKcrrWJpjKk4MeLt2eRKU7uhdVHo4sDeyeXrLxrc7vPvaP4eKidCSxpYBVAP1ymhyh9XJM3Uyu8t9kco9n3UYG`
+- `3DusvkSBocdHWMn4Kyuh1M8U5WTDeEYvJUSynRiCVC28VEFHYGK7oYndxQkr9Ji1de5VuUzcC4XEwDuEohZ1WYYV`
+
+The ready timer had not elapsed, so this check was not refunded. `cancel` can return both stakes once 10 minutes have passed since the reveal.

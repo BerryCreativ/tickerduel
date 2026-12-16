@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Local tests load an sBPF v0 binary. LiteSVM 0.10 rejects sBPFv3, and
-# Anchor 1.0.2 with platform-tools v1.52 cannot build v3. Devnet deploys
-# stay on --arch v3 in scripts/deploy-devnet.sh.
+# Local tests load an sBPF v0 binary. LiteSVM 0.10 rejects sBPFv3.
+# This is the only supported test path. `anchor test` is not: Anchor's
+# own build does not pass --arch v0. Devnet deploys stay on --arch v3.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
