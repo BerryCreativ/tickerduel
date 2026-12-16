@@ -17,4 +17,4 @@ cluster = "localnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
-test = "anchor build -- --features testing && cargo test -p ticker-duel --features testing -- --test-threads=1"
+test = "./scripts/test.sh"

@@ -187,15 +187,30 @@ fn full_duel_locks_stake_scores_tape_and_pays_winner() {
         ),
     );
 
-    send(
-        &mut svm,
-        &player_a,
-        Instruction::new_with_bytes(
-            program_id,
-            &ticker_duel::instruction::Arm {}.data(),
-            ticker_duel::accounts::Arm { player: a, duel }.to_account_metas(None),
-        ),
+    let arm = Instruction::new_with_bytes(
+        program_id,
+        &ticker_duel::instruction::Arm {}.data(),
+        ticker_duel::accounts::Arm { player: a, duel }.to_account_metas(None),
     );
+    let blockhash = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&[arm.clone()], Some(&player_a.pubkey()), &blockhash);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&player_a]).unwrap();
+    assert!(
+        svm.send_transaction(tx).is_err(),
+        "arm must refuse a round that has not been delegated"
+    );
+
+    // `delegate` sets this byte before ownership moves. LiteSVM has no
+    // delegation program, so the test writes the same flag the instruction writes.
+    let mut stored = svm.get_account(&duel).expect("duel");
+    assert_eq!(stored.data.len(), 8 + Duel::SPACE);
+    let flag = stored.data.len() - 1;
+    assert_eq!(stored.data[flag], 0);
+    stored.data[flag] = 1;
+    svm.set_account(duel, stored).unwrap();
+    svm.expire_blockhash();
+
+    send(&mut svm, &player_a, arm);
 
     send(
         &mut svm,
@@ -247,6 +262,7 @@ fn full_duel_locks_stake_scores_tape_and_pays_winner() {
             &ticker_duel::instruction::Claim {}.data(),
             ticker_duel::accounts::Claim {
                 payer: a,
+                config,
                 leaderboard: board,
                 duel,
                 vault,
@@ -283,4 +299,31 @@ fn full_duel_locks_stake_scores_tape_and_pays_winner() {
         assert_eq!(leaderboard.entries[0].player, expected_winner);
         assert_eq!(leaderboard.entries[0].wins, 1);
     }
+
+    let bogus = Instruction::new_with_bytes(
+        program_id,
+        &ticker_duel::instruction::Claim {}.data(),
+        ticker_duel::accounts::Claim {
+            payer: a,
+            config,
+            leaderboard: board,
+            duel,
+            vault,
+            ata_a: ata(&a, &mint),
+            ata_b: ata(&b, &mint),
+            stats_a: pda(&[PLAYER_SEED, a.as_ref()]),
+            stats_b: pda(&[PLAYER_SEED, b.as_ref()]),
+            mint: a,
+            token_program: TOKEN_PROGRAM,
+            system_program: SYSTEM_PROGRAM,
+        }
+        .to_account_metas(None),
+    );
+    let blockhash = svm.latest_blockhash();
+    let msg = Message::new_with_blockhash(&[bogus], Some(&player_a.pubkey()), &blockhash);
+    let tx = VersionedTransaction::try_new(VersionedMessage::Legacy(msg), &[&player_a]).unwrap();
+    assert!(
+        svm.send_transaction(tx).is_err(),
+        "claim must reject a mint that is not the play mint"
+    );
 }

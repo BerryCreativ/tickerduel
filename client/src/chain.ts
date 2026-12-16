@@ -40,6 +40,8 @@ const DISC = {
   makeMove: [78, 77, 152, 203, 222, 211, 208, 233],
   settle: [175, 42, 185, 87, 144, 131, 102, 212],
   claim: [62, 198, 214, 193, 213, 159, 108, 210],
+  cancel: [232, 219, 223, 41, 219, 236, 220, 190],
+  recall: [116, 112, 101, 191, 131, 230, 83, 84],
 } as const;
 
 export const STAKE = 10_000_000n;
@@ -290,6 +292,7 @@ export function claimIx(payer: PublicKey, nonce: bigint, playerA: PublicKey, pla
   return ix(
     [
       { pubkey: payer, isSigner: true, isWritable: true },
+      { pubkey: configPda(), isSigner: false, isWritable: false },
       { pubkey: boardPda(), isSigner: false, isWritable: true },
       { pubkey: duel, isSigner: false, isWritable: true },
       { pubkey: ata(duel, mint), isSigner: false, isWritable: true },
@@ -302,6 +305,36 @@ export function claimIx(payer: PublicKey, nonce: bigint, playerA: PublicKey, pla
       { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
     ],
     data(DISC.claim),
+  );
+}
+
+export function cancelIx(player: PublicKey, nonce: bigint, playerA: PublicKey, playerB: PublicKey) {
+  const mint = mintPda();
+  const duel = duelPda(nonce);
+  return ix(
+    [
+      { pubkey: player, isSigner: true, isWritable: false },
+      { pubkey: configPda(), isSigner: false, isWritable: false },
+      { pubkey: duel, isSigner: false, isWritable: true },
+      { pubkey: ata(duel, mint), isSigner: false, isWritable: true },
+      { pubkey: ata(playerA, mint), isSigner: false, isWritable: true },
+      { pubkey: ata(playerB, mint), isSigner: false, isWritable: true },
+      { pubkey: mint, isSigner: false, isWritable: false },
+      { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false },
+    ],
+    data(DISC.cancel, u64(nonce)),
+  );
+}
+
+export function recallIx(player: PublicKey, nonce: bigint) {
+  return ix(
+    [
+      { pubkey: player, isSigner: true, isWritable: true },
+      { pubkey: duelPda(nonce), isSigner: false, isWritable: true },
+      { pubkey: MAGIC_PROGRAM, isSigner: false, isWritable: false },
+      { pubkey: MAGIC_CONTEXT, isSigner: false, isWritable: true },
+    ],
+    data(DISC.recall),
   );
 }
 

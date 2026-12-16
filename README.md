@@ -37,15 +37,22 @@ chmod +x anchor && sudo mv anchor /usr/local/bin/
 ## Build and test
 
 ```bash
-anchor test
+./scripts/test.sh
 ```
 
-That builds the program with the `testing` feature and runs the Rust tests. The feature adds two instructions used only by LiteSVM. The devnet build does not enable it.
+That is the test command. It builds an sBPF v0 binary with the `testing` feature (`anchor build --ignore-keys --no-idl -- --features testing --arch v0`) and then runs:
 
-Latest run here:
+```bash
+cargo test -p ticker-duel --features testing -- --test-threads=1
+```
+
+LiteSVM 0.10 only loads sBPF v0. Anchor 1.0.2 with platform-tools v1.52 cannot build sBPFv3, and a v3 binary fails in LiteSVM with `InvalidAccountData`. Devnet deploys stay on `--arch v3` in `scripts/deploy-devnet.sh`. Do not run `cargo test` by itself: the LiteSVM test reads `target/deploy/ticker_duel.so`, which the script builds first.
+
+The feature adds two instructions used only by LiteSVM. The devnet build does not enable it.
+
+A fresh run looks like:
 
 ```text
-cargo test -p ticker-duel --features testing -- --test-threads=1
 15 passed (unit) + 1 passed (LiteSVM duel flow) + 0 failed
 ```
 
@@ -87,7 +94,7 @@ cd client
 GITHUB_PAGES=true npm run build
 ```
 
-The workflow `.github/workflows/pages.yml` does that on pushes to `main`. The site is served from `/tickerduel/`. Pages has to be switched on once: repository Settings → Pages → Source: GitHub Actions. Until that switch is on, there is no public Pages URL.
+The workflow `.github/workflows/pages.yml` publishes that build on pushes to `main` that touch `client/` or the workflow. The site is [https://berrycreativ.github.io/tickerduel/](https://berrycreativ.github.io/tickerduel/).
 
 ## Round rules
 
@@ -107,9 +114,11 @@ On the rollup, a fresh MagicBlock Pyth Lazer print is the price. If that print i
 - The program and one completed duel are on devnet. Practice mode still needs devnet SOL for its burner wallets. The RPC faucet is often closed, so those wallets may need [faucet.solana.com](https://faucet.solana.com).
 - Devnet airdrops are often rate limited. Burner wallets then need the faucet by hand.
 - `devnet-us` is validator 2.0. This build uses the Asia 1.1.1 validator and `ephemeral-rollups-sdk` 0.18, which is the line that matches those public rollups.
-- The leaderboard action can be dropped if it fails. `claim` still pays the pot and posts the score.
+- `claim` pays the pot and posts the season board after the account is back on Solana. Settle does not schedule a leaderboard write while the delegation program still owns the duel.
+- Duels created before the v0.1.0 upgrade are shorter than the current account. The completed first duel is already claimed. New tables use the larger account.
+- A revealed round that was delegated but never armed can be brought home with `recall`, then refunded with `cancel` once the ready timer has passed. The timer starts when the round is revealed, not when the table was created.
 - The mint has no token metadata. Wallets show the mint address.
-- Cancelling: the creator can refund a duel that nobody joined. After both are in, a refund is only available if randomness never arrives (3 minutes) or the round is revealed and never armed (10 minutes).
+- Cancelling: the creator can refund a duel that nobody joined. After both are in, a refund is available 3 minutes after the draw is requested if randomness never arrives, or 10 minutes after the round is revealed if it is never armed. `arm` only works after `delegate`, so a round cannot go live on the base layer and trap the stake.
 - Commit back to Solana is not instant. The client waits for the settled account before it claims.
 
 ## Layout

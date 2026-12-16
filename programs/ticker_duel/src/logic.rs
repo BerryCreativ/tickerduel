@@ -137,7 +137,7 @@ pub fn finish(duel: &mut Duel, final_price: i64) -> Result<()> {
     Ok(())
 }
 
-pub fn open_from_randomness(duel: &mut Duel, randomness: [u8; 32]) -> Result<()> {
+pub fn open_from_randomness(duel: &mut Duel, randomness: [u8; 32], now: i64) -> Result<()> {
     require!(
         duel.status == STATUS_PENDING_RANDOM,
         DuelError::BadStatus
@@ -150,6 +150,7 @@ pub fn open_from_randomness(duel: &mut Duel, randomness: [u8; 32]) -> Result<()>
     duel.randomness = randomness;
     duel.last_price = duel.tape[0];
     duel.price_source = SRC_UNSET;
+    duel.ready_ts = now;
     duel.status = STATUS_READY;
     Ok(())
 }
@@ -257,6 +258,9 @@ mod tests {
             winner: Pubkey::default(),
             tape: [100_000; TAPE_LEN],
             randomness: [0; 32],
+            pending_ts: 0,
+            ready_ts: 0,
+            handed_off: 0,
         }
     }
 
@@ -393,7 +397,7 @@ mod tests {
         let mut duel = bare_duel();
         duel.status = STATUS_PENDING_RANDOM;
         let seed = [4u8; 32];
-        open_from_randomness(&mut duel, seed).unwrap();
+        open_from_randomness(&mut duel, seed, 50).unwrap();
         assert_eq!(duel.status, STATUS_READY);
         assert_eq!(duel.tape, build_tape(&seed));
         assert_eq!(duel.randomness, seed);

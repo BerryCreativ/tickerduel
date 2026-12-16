@@ -12,8 +12,11 @@ echo "Balance  $(solana balance)"
 
 # Devnet only accepts new deployments built for sBPFv3 (SIMD-0500).
 # cargo-build-sbf 4.6+ with platform-tools v1.58 emits that format.
-if ! command -v cargo-build-sbf >/dev/null || ! cargo-build-sbf --version | grep -q '4\.'; then
-  echo "Need cargo-build-sbf 4.x on PATH (platform-tools v1.58, --arch v3)." >&2
+ver="$(cargo-build-sbf --version 2>/dev/null | awk '{print $2}' | head -1)"
+major="${ver%%.*}"
+minor="$(echo "$ver" | cut -d. -f2)"
+if [ -z "${major}" ] || [ "${major}" -lt 4 ] || { [ "${major}" -eq 4 ] && [ "${minor}" -lt 6 ]; }; then
+  echo "Need cargo-build-sbf 4.6 or newer on PATH (platform-tools v1.58, --arch v3). Found: ${ver:-none}" >&2
   exit 1
 fi
 cargo-build-sbf --arch v3 --manifest-path Cargo.toml --sbf-out-dir target/deploy

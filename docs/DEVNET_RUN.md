@@ -46,10 +46,79 @@ VRF drew JUP (asset 3) and a 2× round (twist 1, 60 seconds). `arm` locked the M
 | Move A flat | `67hetFfsBht2Lqix8FWUFAZzrBAcgQD5CPVvt9XyzzPRQGvnkBS6UFoFqfK7myZEMZL2QokifCknvSu7TDRT2WKK` |
 | Move A long again | `5c4oRp1jSrDBYk9aEiYvpHkWQ7L821BYQ2bH91iG7LyG7VCQa14yPeFAVpaU3R5mGjHmTVo3iTckQm1QCSR7EyTR` |
 | Settle (commit and undelegate) | `2C8rWtvrx5y1NweBoaoyzXkbEVgaQUT9JJFifEKY3NmGUQnz7TDM7ZrcAU1TaBN8VnLgEx7XE8sWw4a2pDynV8iM` |
-| Leaderboard action on Solana | `25xg4WGagW6xetg8e8chLgS3fevSuDKA3rCX4ZRRkJBmyEacSJ1wEzRu8LTTUpSAzwpdM3MwsAbvT83thS6W8Vfr` |
 | Undelegate callback | `ykn8YohvkWYna4zBAAmnLkZ7MRrNJnHPsnwat1gCzjS4NZEgGiHMjopBe3WYq2puNZEiafgczsBLUaFFkFFjao8` |
-| Claim | `2AGvhNcmGg1DaRmEdGnrdFx87YvG7jnVNPkBFAzLTbTeZQzhNhefsJfym28kwrQ5GptZq2J1EK6qDajA5eQoUhMc` |
+| Claim (pays the pot and posts the board) | `2AGvhNcmGg1DaRmEdGnrdFx87YvG7jnVNPkBFAzLTbTeZQzhNhefsJfym28kwrQ5GptZq2J1EK6qDajA5eQoUhMc` |
+
+The season board was posted by `claim`, not by a settle action. The delegation program submitted `25xg4WGagW6xetg8e8chLgS3fevSuDKA3rCX4ZRRkJBmyEacSJ1wEzRu8LTTUpSAzwpdM3MwsAbvT83thS6W8Vfr` as a post-commit leaderboard write. It failed: `instruction modified data of an account it does not own` (the duel was still owned by the delegation program). That action is gone in the v0.1.0 program.
+
+Two VRF program transactions on this duel failed with `custom program error: 0x1` on `Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz` before the callback above succeeded:
+
+- `2DSPEg8Tjn2k7rc7nmqvwwR53MKd7VybucMnG6QU7XZXdWHrJeXQd3f7Q1WsaboQ4Dg7rJayzxfixaUgqN3tK1Gb`
+- `229UKVS34WHpFnMwNjF9C8S92rDmFgg3iBvHriC1NNiBSBcKbeLGE9geqMEVU8okkz2qny3TZD3aKSh8DckaXnwS`
 
 Base-layer signatures: https://explorer.solana.com/tx/SIGNATURE?cluster=devnet
 
 Rollup signatures (arm, moves, settle) are on `https://devnet-as.magicblock.app`, not the Solana explorer.
+
+## v0.1.0 upgrade
+
+Upgraded in place on 16 December 2026 with the same authority. The new binary is sBPFv3 (`e_flags` 0x3), 517184 bytes. `solana program dump` matches the local `target/deploy/ticker_duel.so` byte for byte (`sha256` `2c11da7e14c9ef2d89c5aee3601d7498d3ebbf8795cd87b06ae027951327aa02`).
+
+Upgrade: `5vPAaqWJH3fLovq6NrsG3zt9o3KQR6iWZCba3XL42zkCWBrRofgDTxMw6SvKNY17GeYcsvTVzMgFacnZBPV2EQtX`
+
+`settle` no longer schedules a leaderboard write. `claim` posts the board. `arm` requires the handoff flag `delegate` writes. `recall` commits and undelegates a round that is still Ready, and `cancel` can refund it after the ready timer (10 minutes from the reveal).
+
+### Scoring duel
+
+Duel `7RWVcuCUZavBbLhibshpkkCesNv846KeFWt16Bc5e7To`, nonce `1797440865625`.
+
+| Seat | Wallet |
+| --- | --- |
+| A | `2FRamHwobXyNKFRk35XcMRHHKN4FzVKv8kmUbGwPK9WN` |
+| B | `E8EBK4gJeR3KcivMxci72YZQEX19tbAaScEBe2nzFy7y` |
+
+VRF drew BTC (asset 1) and sudden death (twist 3, 30 seconds). `arm` used the BTC/USD feed and locked Pyth (`price_source` 1). A went long, B went short. A's score was 5339268883 and B's was -5016056720, so A took the pot. Last print 4288963942500 (about 42889.64 USD at exponent -8).
+
+| Step | Signature |
+| --- | --- |
+| Fund seat A | `2hFUkEwkPrX7z4WdfSY8XVNZrwM9kmitEGdK1S1p36onq2FoMhSB286BExMLVtwSjRCzV6rPyapWUAnL3pDNQDd1` |
+| Fund seat B | `3NwsHSEbCLRcWbLB3MvF1WHhubCmyXA2un32TRwvxXyo7tj2iKWKvV7zsj1rxVUF5GEfbLLLtMPrGLsKoKDUGFPB` |
+| Faucet A | `vyTAjFEdpooJ6rZCGCQ4fBJ8B8HG4DNQjYoyPPsUZoHiXjUiwQevAkkkXnZyoDTf3hWFEss8xP79v6YAgnSbyuS` |
+| Faucet B | `3hQfTXANX51UAaZsiGcTFKprysqusVyjJRP9UfzF1JvStYYoStvdiQhYNb7kCAwGvuUzgyQZbaiZZnsbw96moEKF` |
+| Create | `385dsHrNa42LioQcrvxeYbQt1czRnM5JVaPuTVhTh4CQJwwucRAeWobwCAsUzVizqkhLaYDhn8e5ofsy38NUpQpz` |
+| Join | `2rFWVSBHSZMifoxJFb5i9JGTP9fjoK4z2nu3YQJa2Trp9JmNKMoDmjAAFq4xyXxBz52Gs7SDNVngyQd5yQAmjQQ` |
+| Request randomness | `2xn3AzkQ6wNsRXUFAN6oDmQr38SmcY1zv2RWgqAvLQRdzNzr8Tte6kmgzUxkSuYMb61bH7qACQz2i5RGppVHjqqX` |
+| VRF callback (`client_seed=9 asset=1 twist=3 duration=30`) | `ppa6eUnMGcjnnPRpPsUtydAhxu2e5CQjfQB5QTZisgjjqqKM8uxTJcsU1Jr646ZVyhRqyt3fWEJUoLGwYkkMBYh` |
+| Delegate | `2uNGR2Ad68UpEhhyPjcjeKaJMiiKm2mgr8RDJjmZPyqvWdmpabVNwp9wZaAjZfisWgRd1XGeWoVJRiPKTMMGgx4J` |
+| Arm on the rollup | `3qq3vQvjgyUcQ7uGPsxo5WPwKTHw5CGfJQjc68ECq2Mg67ZNEv414Eu5D5bNdRsgmvwFajbMpxGwsyBAcAFCzVt` |
+| Move A long | `39jhrJqD3mAK9eJS5hghaLhQ6ERCJZYBXdk7oM4wfTnpUgkgov6YyxaPZ6HFH4fPHvDjZMVt6esYgjvNM7inSfDT` |
+| Move B short | `5gqheLkfbGGNE76DbVrA4Vjv5z1FDQ3xBhFj54ucJTPXV36yFRGdw9qkZjXL6shTXjRAdGg93ySFbTo7fbDMk6Qj` |
+| Settle | `Ld4eNM6DwVMGPdAQdMKhzuRuQW6RRgj9D49AFwEvMnyyoJrDBXS6FjtGmTSFNKwsnKk769XHWxqV8pvPX7YUXiY` |
+| Undelegate callback | `3zUNP9Vampp2gcvM8HVFVciUePxV1EAxGx6HthMA6tFEuTEyBtfuw2WPfVhP6fcLR1MRXhNUcdKf1NERfbx213fp` |
+| Claim | `64tEmFa8fpNQcdYJqwmCwJWNa2j2KaMTvkBUAKvfL6DTvTZphN68wfLAcCTgznH7iUo2ubQVLqwxpzrvuTkowy7P` |
+
+One VRF transaction on this duel failed with `custom program error: 0x1` before the callback succeeded: `Hw2ybhh9eUQeFJXxkzJ9njWvisp51EHzKCKwnip2pdgLXooR2MYArDNL6SXyn8cYoVTnny9GdaeEf1eXftdTK95`.
+
+### Refunds
+
+Unjoined table `9XYxKZWdFAbeVZwcEwLStKkszkmDnpdmNFktJssn6Cb4`, nonce `1797440865626`. Create `5zELib4SUsoZhXNY9fWvcffva3uA965XwD2paokARdS5igS9pfyMYiPwo3mkGDyrTz4khfnod6k7rr43fB5TTumL`, then cancel `5E6gXP4tap2dWvbiW3QhyUPskYDsQ4TeJZeBUbWsLAjt6v8VUwEZ2m2uCXL2QyjJGvoJ6xvefsKBMXQ3Xh7jaoJg`. Status is Cancelled (6). The creator's stake came back immediately.
+
+Delegated, never armed: duel `DH6HJqajuNPSPt7zGRCAa2qxZj5iyAHerKj1f461bJX4`, nonce `1797440865624`. Revealed as BTC sudden death (`client_seed=3`).
+
+| Step | Signature |
+| --- | --- |
+| Create | `5qXrUCV61oq3DGRKvKPw6kFDExXxW5iPtGHdMNhNddMobem8EsWJgWZKiBfai8hKfaDZr5qDELs9smmMZ2QtLHTZ` |
+| Join | `5Gy6BqYAQvh4bqg3fZsWub7qURs29w4ocW9jK84BG9MsCb5MdFbgJ2tW4zg1kv8LPQWQrT6rxz49HuGpqdrpdVqG` |
+| Request randomness | `66aMLFvw3wTb4pPnVHirWJErocPwjtew4g3M2Xk3rv5XaSxksFdQmQia4MzCFGf4KVZNqMYBwztDeLjWGMpnrwzm` |
+| VRF callback | `2Q6yrkymmAEM5Aah8Tgv4vgy4D9dUBAJXkkXWazJTBiUC3pT6mh4hCkH7tG34u49ZhAipuhseANyYWC9QZEss9BQ` |
+| Delegate | `2bYXaaN14RDDrx6Nw27XSBzTPw3FKVE36po6vWqo9dDPALYCC2tZXEyi8cteHsx9oit9kKPG26ELEPD7oR4Wq7Xz` |
+| Recall on the rollup | `4jCnKaSQyLy4sfrV6F6x2LnCktHBkgysD7xraQFhWLkvLyqrbiuBkKyYYbXufG62fp1n83CSoGMfcsuyJyPiSH1M` |
+| Undelegate callback | `L54uJeSvgnwTKiuMw2vcV4biKbUDcBcqgxaLADkLhZnecSfo2tiGX1pK2e6oN5rsi51NNH1skPMCU7DrnUD9Wdq` |
+| Cancel after the ready timer | `3KfU5yJwycfYfTvXsE9Zs6Uory6sP1oimuBNN7CR6C9oNSG2Hn8Hgqo6R3TufRYNyrL2cYTksV7y3FaHkpvhPShi` |
+
+Two VRF transactions on this duel failed with `custom program error: 0x1` before the callback succeeded:
+
+- `HybXd2HF7yTLg24ZtnivNU3uvqEh3dcXx49VY2Yta4VAC7hXK7N8jtzZKRPHSxgfK5XFUEEddmd863C453f34rK`
+- `2u4QVFTCgLiyhraW5ecs9Zakq5AvK9BANPJWWiYRv1Jrs2zhr89m9zLZYVih9eBSrQ9kXGNGbuXWkbdBkUPzpYpY`
+
+After the refund, status is Cancelled and both stakes are home. Seat A holds 110 DUEL and seat B holds 90 DUEL (A won the scoring duel; the unarmed duel was refunded in full). The build still warns `Invalid syscall code 131074` from `cargo-build-sbf` 4.6. The upgraded program executed the duel, the claim, and both refunds.

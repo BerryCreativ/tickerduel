@@ -14,8 +14,10 @@ Play tokens are an SPL mint this program creates. They have no real value.
 | `consume_randomness` | Solana devnet | VRF callback. Only this program's scoped VRF identity can sign it. Writes the asset, the twist, and a 13-point recorded price tape into the duel. |
 | `delegate` | Solana devnet | Transfers ownership of the duel PDA to the delegation program and pins the Asia devnet validator (`MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57`), which runs validator 1.1.1. That matches `ephemeral-rollups-sdk` 0.18. |
 | `arm`, `make_move` | Ephemeral rollup `https://devnet-as.magicblock.app` | Zero-fee clicks. The clock starts at `arm`. Each move marks the open position to the current price, then stores long, short, or flat. |
-| `settle` | Ephemeral rollup | Final mark, then `MagicIntentBundleBuilder.commit_and_undelegate`. A post-commit action calls `update_leaderboard` on Solana. |
-| `claim` | Solana devnet | Pays the pot from the duel token account and posts the leaderboard if the action did not. |
+| `settle` | Ephemeral rollup | Final mark, then `MagicIntentBundleBuilder.commit_and_undelegate`. It does not write the duel from a base-layer action, because the delegation program still owns it until undelegation finishes. |
+| `recall` | Ephemeral rollup | Commit and undelegate a round that is still `Ready`, so the stake can be refunded on Solana. |
+| `claim` | Solana devnet | After this program owns the account again, pays the pot and posts the leaderboard. |
+| `cancel` | Solana devnet | Refunds a duel that never went live. Timers start at the draw request or the reveal, not at table creation. |
 
 VRF runs before delegation on purpose. The callback has to write the duel while this program still owns it. After that, the rollup is the right place for a burst of moves. The public Asia validator is used because `devnet-us` runs validator 2.0, and SDK 0.20 (the 2.0 line) is a different program stack. SDK 0.18 reads commit logs from the 1.1.1 validators.
 
@@ -54,13 +56,13 @@ The base-layer copies of these feeds are not updated. That is why moves are sent
 
 P&L is an integer. While a seat is long, it gains the price change. While short, it gains the opposite. Flat earns nothing. A double twist multiplies both scores by two after the last mark. A reverse twist gives the pot to the lower score. Equal scores refund both stakes.
 
-`settle` writes that result, exits the account so the commit sees the new bytes, and schedules `update_leaderboard`. The action's escrow signer is the Magic PDA derived from the fee payer, so only the delegation program can invoke that path. If the action is dropped, `claim` still posts the score. `claim` is what moves the tokens: the duel PDA signs the transfer. The winner receives both stakes. A tie sends each stake home.
+`settle` writes that result, exits the account so the commit sees the new bytes, and schedules commit-and-undelegate only. A post-commit action that writes the duel fails, because the delegation program still owns the account until undelegation finishes (`ExternalAccountDataModified`). `claim` pays the pot and posts the score once this program owns the account again. The duel PDA signs the transfer. The winner receives both stakes. A tie sends each stake home.
 
 The leaderboard is one account with eight seats, ordered by wins and then by net score.
 
 ## What the local tests cover
 
-`anchor test` builds with `--features testing` and runs `cargo test`. That feature adds `testing_open_round` and `testing_settle`, which apply the same scoring code without the VRF oracle or the delegation program. The devnet build does not pass `--features testing`, so those instructions are absent from the deployed binary. The LiteSVM test still uses the real SPL token program and checks the stake, the tape P&L, the payout, and the leaderboard.
+`./scripts/test.sh` builds an sBPF v0 binary with `--features testing` and runs `cargo test`. That feature adds `testing_open_round` and `testing_settle`, which apply the same scoring code without the VRF oracle or the delegation program. The devnet build does not pass `--features testing`, so those instructions are absent from the deployed binary. The LiteSVM test still uses the real SPL token program and checks the stake, the tape P&L, the payout, the leaderboard, and that `claim` rejects a mint other than the play mint. `arm` is checked against the handoff flag `delegate` writes; the test sets that flag because LiteSVM does not load the delegation program.
 
 ## Limits
 

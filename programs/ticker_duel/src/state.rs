@@ -128,6 +128,12 @@ pub struct Duel {
     pub winner: Pubkey,
     pub tape: [i64; TAPE_LEN],
     pub randomness: [u8; 32],
+    /// Set when randomness is requested. Refunds for a pending draw use this.
+    pub pending_ts: i64,
+    /// Set when the VRF callback reveals the round.
+    pub ready_ts: i64,
+    /// 1 after `delegate` writes the account, before ownership moves.
+    pub handed_off: u8,
 }
 
 impl Duel {
@@ -141,5 +147,8 @@ impl Duel {
         + (8 * 9)
         + 32
         + (8 * TAPE_LEN)
-        + 32;
+        + 32
+        + 8
+        + 8
+        + 1;
 }

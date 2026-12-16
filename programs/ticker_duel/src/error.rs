@@ -22,6 +22,8 @@ pub enum DuelError {
     RoundOpen,
     #[msg("This duel is not ready to cancel")]
     CannotCancel,
+    #[msg("Arm and recall run only after the duel is delegated")]
+    NotDelegated,
     #[msg("Play tokens for this player are capped")]
     FaucetCap,
     #[msg("Testing instructions are not enabled on this deployment")]

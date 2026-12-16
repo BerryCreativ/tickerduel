@@ -25,6 +25,7 @@ import {
   BASE_URL,
   baseConnection,
   boardPda,
+  cancelIx,
   claimIx,
   configPda,
   createDuelIx,
@@ -40,6 +41,7 @@ import {
   programIsLive,
   PROGRAM_ID,
   readFeedPrice,
+  recallIx,
   requestRandomnessIx,
   send,
   settleIx,
@@ -93,6 +95,34 @@ function randomNonce() {
   return n;
 }
 
+const PRACTICE_KEY = "ticker-duel.devnet-practice-keys";
+
+function practicePair(): { a: Keypair; b: Keypair } {
+  try {
+    const raw = localStorage.getItem(PRACTICE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw) as { a: number[]; b: number[] };
+      return {
+        a: Keypair.fromSecretKey(Uint8Array.from(saved.a)),
+        b: Keypair.fromSecretKey(Uint8Array.from(saved.b)),
+      };
+    }
+  } catch {
+    localStorage.removeItem(PRACTICE_KEY);
+  }
+  const a = Keypair.generate();
+  const b = Keypair.generate();
+  localStorage.setItem(
+    PRACTICE_KEY,
+    JSON.stringify({
+      label: "devnet practice only",
+      a: Array.from(a.secretKey),
+      b: Array.from(b.secretKey),
+    }),
+  );
+  return { a, b };
+}
+
 async function ensureWorld(payer: Keypair) {
   const base = baseConnection();
   const config = await base.getAccountInfo(configPda());
@@ -105,7 +135,7 @@ export function App() {
     () => [new PhantomWalletAdapter(), new SolflareWalletAdapter()],
     [],
   );
-  // The adapter packages ship a second copy of the React 19 types. Cast so this
+  // The adapter packages ship their own React type definitions. Cast so this
   // file typechecks against the app's React 18 types.
   const SolanaConnection = ConnectionProvider as unknown as FC<{
     endpoint: string;
@@ -215,8 +245,7 @@ function DemoTable({ onBack }: { onBack: () => void }) {
   }, [patch]);
 
   useEffect(() => {
-    const a = Keypair.generate();
-    const b = Keypair.generate();
+    const { a, b } = practicePair();
     keys.current = { a, b };
     let cancelled = false;
 
@@ -323,6 +352,43 @@ function DemoTable({ onBack }: { onBack: () => void }) {
     }
   }
 
+  async function refund() {
+    const pair = keys.current;
+    if (!pair || state.nonce === null || !state.duel) return;
+    const base = baseConnection();
+    const duelKey = duelPda(state.nonce);
+    try {
+      const info = await base.getAccountInfo(duelKey);
+      const delegated =
+        info !== null &&
+        info.owner.toBase58() === "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh";
+      if (delegated) {
+        patch({ note: "Bringing the unstarted round back from the rollup." });
+        await send(
+          erConnection(),
+          pair.a.publicKey,
+          [recallIx(pair.a.publicKey, state.nonce)],
+          [pair.a],
+        );
+        const back = await waitFor(async () => {
+          const again = await base.getAccountInfo(duelKey);
+          return again && again.owner.equals(PROGRAM_ID) ? true : null;
+        }, 60_000);
+        if (!back) throw new Error("The round is still on the rollup. Try the refund again.");
+      }
+      await send(
+        base,
+        pair.a.publicKey,
+        [cancelIx(pair.a.publicKey, state.nonce, state.duel.playerA, state.duel.playerB)],
+        [pair.a],
+      );
+      await refresh(state.nonce, pair.a.publicKey, pair.b.publicKey);
+      patch({ phase: "done", note: "Stakes refunded. These are devnet practice tokens." });
+    } catch (err) {
+      patch({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
   async function finish() {
     const pair = keys.current;
     if (!pair || state.nonce === null || !state.duel) return;
@@ -359,10 +425,12 @@ function DemoTable({ onBack }: { onBack: () => void }) {
       <button className="texty" onClick={onBack}>
         Back
       </button>
+      <p className="meta">Devnet practice wallets stay in this browser. They are not mainnet keys.</p>
       <Pit
         state={state}
         onMove={play}
         onSettle={() => finish()}
+        onCancel={() => refund()}
         onRecheck={() => resumeAfterFunding()}
       />
     </section>
@@ -455,7 +523,18 @@ function WalletTable({ onBack }: { onBack: () => void }) {
     const seed = crypto.getRandomValues(new Uint8Array(1))[0];
     try {
       await withWallet([requestRandomnessIx(wallet.publicKey, state.nonce, seed)]);
-      patch({ note: "Randomness requested. Refresh in a few seconds, then delegate." });
+      patch({ note: "Waiting for the VRF callback." });
+      const ready = await waitFor(async () => {
+        const info = await baseConnection().getAccountInfo(duelPda(state.nonce!));
+        if (!info) return null;
+        const duel = decodeDuel(new Uint8Array(info.data));
+        return duel.status >= 3 ? duel : null;
+      }, 40_000);
+      if (!ready) {
+        patch({ error: "The draw has not landed yet. Press Draw twist again in a moment." });
+        return;
+      }
+      patch({ duel: ready, note: `${ASSETS[ready.asset] ?? "Asset"} is drawn. Delegate and arm when you are both here.` });
     } catch (err) {
       patch({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -467,9 +546,17 @@ function WalletTable({ onBack }: { onBack: () => void }) {
     try {
       await withWallet([delegateIx(wallet.publicKey, state.nonce)]);
       await sleep(2500);
-      const feed = FEEDS[state.duel.asset];
+      const info = await baseConnection().getAccountInfo(duelPda(state.nonce));
+      const drawn = info ? decodeDuel(new Uint8Array(info.data)) : state.duel;
+      const feed = FEEDS[drawn.asset];
+      if (!feed) throw new Error("The round has no asset yet. Wait for the draw, then arm.");
       await withWallet([armIx(wallet.publicKey, state.nonce, feed)], er);
-      patch({ phase: "live", note: "Round is live on the rollup." });
+      const live = await er.getAccountInfo(duelPda(state.nonce));
+      patch({
+        phase: "live",
+        duel: live ? decodeDuel(new Uint8Array(live.data)) : drawn,
+        note: "Round is live on the rollup.",
+      });
     } catch (err) {
       patch({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -482,6 +569,37 @@ function WalletTable({ onBack }: { onBack: () => void }) {
       await withWallet([moveIx(wallet.publicKey, state.nonce, side, feed)], erConnection());
       const info = await erConnection().getAccountInfo(duelPda(state.nonce));
       if (info) patch({ duel: decodeDuel(new Uint8Array(info.data)) });
+    } catch (err) {
+      patch({ error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+
+  async function refundWallet() {
+    if (!wallet.publicKey || state.nonce === null || !state.duel) return;
+    const base = baseConnection();
+    const duelKey = duelPda(state.nonce);
+    try {
+      const info = await base.getAccountInfo(duelKey);
+      const delegated =
+        info !== null &&
+        info.owner.toBase58() === "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh";
+      if (delegated) {
+        await withWallet([recallIx(wallet.publicKey, state.nonce)], erConnection());
+        const back = await waitFor(async () => {
+          const again = await base.getAccountInfo(duelKey);
+          return again && again.owner.equals(PROGRAM_ID) ? true : null;
+        }, 60_000);
+        if (!back) throw new Error("The round is still on the rollup. Try the refund again.");
+      }
+      await withWallet([
+        cancelIx(wallet.publicKey, state.nonce, state.duel.playerA, state.duel.playerB),
+      ]);
+      const after = await base.getAccountInfo(duelKey);
+      patch({
+        phase: "done",
+        note: "Refund sent.",
+        duel: after ? decodeDuel(new Uint8Array(after.data)) : state.duel,
+      });
     } catch (err) {
       patch({ error: err instanceof Error ? err.message : String(err) });
     }
@@ -526,6 +644,7 @@ function WalletTable({ onBack }: { onBack: () => void }) {
         <button onClick={draw}>Draw twist</button>
         <button onClick={delegateAndArm}>Delegate and arm</button>
         <button onClick={claim}>Claim</button>
+        <button onClick={refundWallet}>Refund</button>
       </div>
       {state.nonce !== null && <p className="code">Duel code {state.nonce.toString()}</p>}
       <p className="note">{state.note}</p>
@@ -538,6 +657,7 @@ function WalletTable({ onBack }: { onBack: () => void }) {
             play(side);
           }}
           onSettle={finish}
+          onCancel={() => refundWallet()}
           singleSeat={seat}
         />
       )}
@@ -549,12 +669,14 @@ function Pit({
   state,
   onMove,
   onSettle,
+  onCancel,
   onRecheck,
   singleSeat,
 }: {
   state: TableState;
   onMove: (who: "a" | "b", side: number) => void;
   onSettle: () => void;
+  onCancel?: () => void;
   onRecheck?: () => void;
   singleSeat?: "a" | "b";
 }) {
@@ -641,6 +763,9 @@ function Pit({
             <button className="primary" disabled={!canSettle} onClick={onSettle}>
               {canSettle ? "Settle and pay the pot" : "Settle unlocks at 0:00"}
             </button>
+          )}
+          {onCancel && duel.status < 4 && (
+            <button onClick={onCancel}>Refund play tokens</button>
           )}
           {duel.status === 5 && (
             <p className="result">

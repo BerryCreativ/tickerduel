@@ -3,16 +3,15 @@ use anchor_spl::{
     associated_token::AssociatedToken,
     token::{self, Mint, Token, TokenAccount},
 };
-use ephemeral_rollups_sdk::anchor::{action, commit, delegate, ephemeral, vrf, vrf_callback};
+use ephemeral_rollups_sdk::anchor::{commit, delegate, ephemeral, vrf, vrf_callback};
 use ephemeral_rollups_sdk::cpi::DelegateConfig;
-use ephemeral_rollups_sdk::ephem::{CallHandler, MagicIntentBundleBuilder};
+use ephemeral_rollups_sdk::ephem::MagicIntentBundleBuilder;
 use ephemeral_rollups_sdk::vrf::{
     self,
     consts::program_identity_pubkey,
     instructions::{create_request_randomness_ix_const, RequestRandomnessParams},
     types::SerializableAccountMeta,
 };
-use ephemeral_rollups_sdk::{ActionArgs, ShortAccountMeta};
 
 pub mod error;
 pub mod logic;
@@ -29,9 +28,6 @@ declare_id!("G238HbjUaDVSTtHumZK4KsK97LgHha3fq1h62mmdzXVz");
 /// Identity PDA this program signs VRF requests with. Bound to a const so the
 /// derivation happens at compile time.
 const PROGRAM_IDENTITY: Pubkey = program_identity_pubkey(&crate::ID);
-
-/// `ActionArgs::new` uses escrow index 255.
-const ACTION_ESCROW_INDEX: u8 = 255;
 
 #[ephemeral]
 #[program]
@@ -157,6 +153,7 @@ pub mod ticker_duel {
             DuelError::NotPlayer
         );
         duel.status = STATUS_PENDING_RANDOM;
+        duel.pending_ts = Clock::get()?.unix_timestamp;
 
         let params = RequestRandomnessParams {
             payer: ctx.accounts.payer.key(),
@@ -185,8 +182,9 @@ pub mod ticker_duel {
         randomness: [u8; 32],
         client_seed: u8,
     ) -> Result<()> {
+        let now = Clock::get()?.unix_timestamp;
         let duel = &mut ctx.accounts.duel;
-        open_from_randomness(duel, randomness)?;
+        open_from_randomness(duel, randomness, now)?;
         msg!(
             "client_seed={} asset={} twist={} duration={}",
             client_seed,
@@ -200,8 +198,8 @@ pub mod ticker_duel {
     /// Hand the duel account to the ephemeral rollup.
     pub fn delegate(ctx: Context<DelegateDuel>, nonce: u64) -> Result<()> {
         {
-            let data = ctx.accounts.pda.try_borrow_data()?;
-            let duel = Duel::try_deserialize(&mut &data[..])?;
+            let mut data = ctx.accounts.pda.try_borrow_mut_data()?;
+            let mut duel = Duel::try_deserialize(&mut &data[..])?;
             require!(duel.status == STATUS_READY, DuelError::BadStatus);
             require!(duel.nonce == nonce, DuelError::BadStatus);
             require!(
@@ -209,6 +207,11 @@ pub mod ticker_duel {
                     || duel.player_b == ctx.accounts.payer.key(),
                 DuelError::NotPlayer
             );
+            // Written before ownership moves, so `arm` can require a handoff
+            // and cannot be called on the base layer first.
+            duel.handed_off = 1;
+            let mut cursor = &mut data[..];
+            duel.try_serialize(&mut cursor)?;
         }
         let nonce_bytes = nonce.to_le_bytes();
         ctx.accounts.delegate_pda(
@@ -230,6 +233,7 @@ pub mod ticker_duel {
         let feed = ctx.remaining_accounts.first();
         let duel = &mut ctx.accounts.duel;
         require!(duel.status == STATUS_READY, DuelError::BadStatus);
+        require!(duel.handed_off == 1, DuelError::NotDelegated);
         require!(
             duel.player_a == player || duel.player_b == player,
             DuelError::NotPlayer
@@ -270,13 +274,12 @@ pub mod ticker_duel {
         Ok(())
     }
 
-    /// Final score, then commit and undelegate. A post-commit action posts the
-    /// leaderboard. Token payout is `claim`, which also posts if the action
-    /// did not.
+    /// Final score, then commit and undelegate. `claim` pays the pot and posts
+    /// the leaderboard once this program owns the account again.
     pub fn settle(ctx: Context<Settle>) -> Result<()> {
         let now = Clock::get()?.unix_timestamp;
         let feed = ctx.remaining_accounts.first();
-        let (board, stats_a, stats_b, player_a, player_b) = {
+        {
             let duel = &mut ctx.accounts.duel;
             require!(duel.status == STATUS_LIVE, DuelError::BadStatus);
             require!(now >= duel.end_ts, DuelError::RoundOpen);
@@ -289,49 +292,8 @@ pub mod ticker_duel {
                 duel.pnl_b,
                 price
             );
-            let (board, _) = Pubkey::find_program_address(&[BOARD_SEED], &crate::ID);
-            let (stats_a, _) =
-                Pubkey::find_program_address(&[PLAYER_SEED, duel.player_a.as_ref()], &crate::ID);
-            let (stats_b, _) =
-                Pubkey::find_program_address(&[PLAYER_SEED, duel.player_b.as_ref()], &crate::ID);
-            (board, stats_a, stats_b, duel.player_a, duel.player_b)
-        };
+        }
         ctx.accounts.duel.exit(&crate::ID)?;
-
-        let instruction_data =
-            anchor_lang::InstructionData::data(&crate::instruction::UpdateLeaderboard {});
-        let action = CallHandler {
-            destination_program: crate::ID,
-            accounts: vec![
-                ShortAccountMeta {
-                    pubkey: board.to_bytes().into(),
-                    is_writable: true,
-                },
-                ShortAccountMeta {
-                    pubkey: ctx.accounts.duel.key().to_bytes().into(),
-                    is_writable: true,
-                },
-                ShortAccountMeta {
-                    pubkey: stats_a.to_bytes().into(),
-                    is_writable: true,
-                },
-                ShortAccountMeta {
-                    pubkey: stats_b.to_bytes().into(),
-                    is_writable: true,
-                },
-                ShortAccountMeta {
-                    pubkey: player_a.to_bytes().into(),
-                    is_writable: false,
-                },
-                ShortAccountMeta {
-                    pubkey: player_b.to_bytes().into(),
-                    is_writable: false,
-                },
-            ],
-            args: ActionArgs::new(instruction_data),
-            escrow_authority: ctx.accounts.payer.to_account_info(),
-            compute_units: 400_000,
-        };
 
         MagicIntentBundleBuilder::new(
             ctx.accounts.payer.to_account_info(),
@@ -339,13 +301,35 @@ pub mod ticker_duel {
             ctx.accounts.magic_program.to_account_info(),
         )
         .commit_and_undelegate(&[ctx.accounts.duel.to_account_info()])
-        .add_post_commit_actions([action])
         .build_and_invoke()?;
         Ok(())
     }
 
-    /// Pay the pot and post the leaderboard. Safe to call if the post-commit
-    /// action already posted the score.
+    /// Bring a delegated, not-yet-live duel back to Solana so `cancel` can refund it.
+    pub fn recall(ctx: Context<Recall>) -> Result<()> {
+        let player = ctx.accounts.player.key();
+        {
+            let duel = &ctx.accounts.duel;
+            require!(duel.status == STATUS_READY, DuelError::BadStatus);
+            require!(duel.handed_off == 1, DuelError::NotDelegated);
+            require!(
+                duel.player_a == player || duel.player_b == player,
+                DuelError::NotPlayer
+            );
+        }
+        ctx.accounts.duel.exit(&crate::ID)?;
+        MagicIntentBundleBuilder::new(
+            ctx.accounts.player.to_account_info(),
+            ctx.accounts.magic_context.to_account_info(),
+            ctx.accounts.magic_program.to_account_info(),
+        )
+        .commit_and_undelegate(&[ctx.accounts.duel.to_account_info()])
+        .build_and_invoke()?;
+        msg!("Recalled duel {}", ctx.accounts.duel.nonce);
+        Ok(())
+    }
+
+    /// Pay the pot and post the leaderboard. Runs on Solana after undelegation.
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         require!(
             ctx.accounts.duel.status == STATUS_SETTLED,
@@ -377,15 +361,31 @@ pub mod ticker_duel {
             STATUS_WAITING => {
                 require!(player == player_a, DuelError::NotPlayer);
             }
-            STATUS_JOINED | STATUS_PENDING_RANDOM => {
+            STATUS_JOINED => {
                 require!(
                     now >= created_ts.saturating_add(RANDOM_TIMEOUT_SECS),
                     DuelError::CannotCancel
                 );
             }
-            STATUS_READY => {
+            STATUS_PENDING_RANDOM => {
+                let started = if ctx.accounts.duel.pending_ts > 0 {
+                    ctx.accounts.duel.pending_ts
+                } else {
+                    created_ts
+                };
                 require!(
-                    now >= created_ts.saturating_add(READY_TIMEOUT_SECS),
+                    now >= started.saturating_add(RANDOM_TIMEOUT_SECS),
+                    DuelError::CannotCancel
+                );
+            }
+            STATUS_READY => {
+                let started = if ctx.accounts.duel.ready_ts > 0 {
+                    ctx.accounts.duel.ready_ts
+                } else {
+                    created_ts
+                };
+                require!(
+                    now >= started.saturating_add(READY_TIMEOUT_SECS),
                     DuelError::CannotCancel
                 );
             }
@@ -431,35 +431,6 @@ pub mod ticker_duel {
         Ok(())
     }
 
-    /// Base-layer action scheduled by `settle`.
-    pub fn update_leaderboard(ctx: Context<UpdateLeaderboard>) -> Result<()> {
-        let mut data = ctx.accounts.duel.try_borrow_mut_data()?;
-        let mut duel = Duel::try_deserialize(&mut &data[..])?;
-        require!(duel.status == STATUS_SETTLED, DuelError::BadStatus);
-        if duel.posted == 1 {
-            return Ok(());
-        }
-        let (expect_a, _) =
-            Pubkey::find_program_address(&[PLAYER_SEED, duel.player_a.as_ref()], &crate::ID);
-        let (expect_b, _) =
-            Pubkey::find_program_address(&[PLAYER_SEED, duel.player_b.as_ref()], &crate::ID);
-        require_keys_eq!(ctx.accounts.stats_a.key(), expect_a, DuelError::NotPlayer);
-        require_keys_eq!(ctx.accounts.stats_b.key(), expect_b, DuelError::NotPlayer);
-        require_keys_eq!(ctx.accounts.player_a.key(), duel.player_a, DuelError::NotPlayer);
-        require_keys_eq!(ctx.accounts.player_b.key(), duel.player_b, DuelError::NotPlayer);
-        post_result(
-            &duel,
-            &mut ctx.accounts.leaderboard,
-            &mut ctx.accounts.stats_a,
-            &mut ctx.accounts.stats_b,
-        );
-        duel.posted = 1;
-        let mut cursor = &mut data[..];
-        duel.try_serialize(&mut cursor)?;
-        msg!("Leaderboard posted");
-        Ok(())
-    }
-
     /// Same round open as the VRF callback, for the local test validator.
     /// Compiled only with `--features testing`, and only if initialize set the flag.
     #[cfg(feature = "testing")]
@@ -473,7 +444,8 @@ pub mod ticker_duel {
         );
         require!(duel.status == STATUS_JOINED, DuelError::BadStatus);
         duel.status = STATUS_PENDING_RANDOM;
-        open_from_randomness(duel, randomness)?;
+        let now = Clock::get()?.unix_timestamp;
+        open_from_randomness(duel, randomness, now)?;
         Ok(())
     }
 
@@ -784,6 +756,8 @@ pub struct Settle<'info> {
 pub struct Claim<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Box<Account<'info, Config>>,
     #[account(mut, seeds = [BOARD_SEED], bump)]
     pub leaderboard: Box<Account<'info, Leaderboard>>,
     #[account(
@@ -826,6 +800,7 @@ pub struct Claim<'info> {
         bump
     )]
     pub stats_b: Box<Account<'info, PlayerStats>>,
+    #[account(address = config.mint)]
     pub mint: Box<Account<'info, Mint>>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
@@ -835,6 +810,8 @@ pub struct Claim<'info> {
 #[instruction(nonce: u64)]
 pub struct Cancel<'info> {
     pub player: Signer<'info>,
+    #[account(seeds = [CONFIG_SEED], bump = config.bump)]
+    pub config: Account<'info, Config>,
     #[account(
         mut,
         seeds = [DUEL_SEED, &nonce.to_le_bytes()],
@@ -856,40 +833,18 @@ pub struct Cancel<'info> {
     /// CHECK: Player B's token account. Unused when the seat is still empty.
     #[account(mut)]
     pub ata_b: UncheckedAccount<'info>,
+    #[account(address = config.mint)]
     pub mint: Account<'info, Mint>,
     pub token_program: Program<'info, Token>,
 }
 
-#[action]
+#[commit]
 #[derive(Accounts)]
-pub struct UpdateLeaderboard<'info> {
-    #[account(mut, seeds = [BOARD_SEED], bump)]
-    pub leaderboard: Account<'info, Leaderboard>,
-    /// CHECK: May be owned by this program or, briefly, the delegation program.
+pub struct Recall<'info> {
     #[account(mut)]
-    pub duel: UncheckedAccount<'info>,
+    pub player: Signer<'info>,
     #[account(mut)]
-    pub stats_a: Account<'info, PlayerStats>,
-    #[account(mut)]
-    pub stats_b: Account<'info, PlayerStats>,
-    /// CHECK: Must match the player stored on the duel.
-    pub player_a: UncheckedAccount<'info>,
-    /// CHECK: Must match the player stored on the duel.
-    pub player_b: UncheckedAccount<'info>,
-    /// CHECK: The program that scheduled the action. Passed by the delegation program.
-    #[account(address = crate::ID)]
-    pub source_program: UncheckedAccount<'info>,
-    /// CHECK: Fee payer that scheduled the action.
-    pub escrow_auth: UncheckedAccount<'info>,
-    /// CHECK: Magic escrow PDA. Only the delegation program can sign it.
-    #[account(
-        signer,
-        address = ephemeral_rollups_sdk::pda::ephemeral_balance_pda_from_payer(
-            &escrow_auth.key(),
-            ACTION_ESCROW_INDEX,
-        )
-    )]
-    pub escrow: UncheckedAccount<'info>,
+    pub duel: Account<'info, Duel>,
 }
 
 #[cfg(feature = "testing")]
